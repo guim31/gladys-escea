@@ -301,17 +301,19 @@ export class EsceaHub {
 
   async readHost(host) {
     let fireplace = this.fireplaceAt(host);
-    // A background read tries twice only for a fireplace that answers: an
-    // unreachable address must not hold a user command for long.
-    const tries = fireplace?.online ? 2 : 1;
+    // A background read tries once (a fireplace that answered is forgiven one
+    // miss anyway): a user command waits at most one exchange for the socket.
+    const tries = 1;
     try {
       if (!fireplace?.online || fireplace.reads % EsceaHub.IDENTIFY_EVERY === 0) {
         // First contact, back after a cut, or the periodic check: who is here?
         const { serial } = await this.client.identify(host, { tries });
         const known = this.fireplaces.get(serial);
-        if (known?.online && known.host !== host && this.hosts().includes(known.host)) {
+        if (known?.online && known.host !== host && (!fireplace || fireplace.serial === serial)) {
           // The same fireplace under two addresses (a name and its IP...):
-          // keep the one it answers at, ignore this one.
+          // keep the one it answers at, ignore this one. When another
+          // fireplace was expected here, the addresses changed hands (DHCP):
+          // place() below moves it and takes the other one offline.
           logger.debug(`${host}: fireplace ${serial}, already read at ${known.host}`);
           this.failures.delete(host);
           return;
@@ -565,8 +567,9 @@ export class EsceaHub {
       fireplace.commands += 1;
       try {
         // Not sent if the socket stays busy 3 s: the core waits 5 s for a command.
+        // A turn-off is never dropped: late is better than not at all.
         await this.client.command(fireplace.host, command, temperature, {
-          maxWaitMs: COMMAND_WAIT_MS,
+          maxWaitMs: command === COMMAND.POWER_OFF ? undefined : COMMAND_WAIT_MS,
         });
       } catch (err) {
         if (err instanceof EsceaError) {
@@ -625,7 +628,10 @@ export class EsceaHub {
       [[on ? COMMAND.POWER_ON : COMMAND.POWER_OFF]],
       on ? 'turned on' : 'turned off',
     );
-    fireplace.busyUntil = this.now() + BUSY_MS;
+    if (fireplace.reading?.on !== on) {
+      // Already in that state: the fireplace has nothing to light or stop.
+      fireplace.busyUntil = this.now() + BUSY_MS;
+    }
     await this.applied(fireplace, { on });
     return on ? MESSAGES.turnedOn : MESSAGES.turnedOff;
   }

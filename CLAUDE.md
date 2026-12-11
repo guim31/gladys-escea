@@ -288,8 +288,9 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
   refusées avec le temps restant, sauf l'extinction toujours envoyée) ; changer le mode de
   ventilation d'un foyer éteint l'**allume** : commandes boost/effet flamme refusées feu éteint, et
   boutons du widget cachés. Boost et effet flamme s'excluent : on coupe l'autre d'abord.
-- Un échange à la fois sur la socket ; deux essais par échange (un seul pour un foyer déjà
-  injoignable, pour ne pas bloquer une commande derrière un cycle) ; une lecture manquée tolérée
+- Un échange à la fois sur la socket ; deux essais par commande, un seul par lecture de fond (une commande
+  n'attend la socket que le temps d'un échange) ; l'extinction n'est jamais abandonnée en file ;
+  un échange d'adresses entre deux foyers en ligne est suivi par la série ; une lecture manquée tolérée
   avant « hors ligne ». Une adresse est ré-identifiée (série) à chaque retour d'un foyer injoignable
   (DHCP). Les appareils ajoutés gardent leur adresse dans le param `IP_ADDRESS`.
 - Après une commande, l'état attendu est publié tout de suite, puis relu en tâche de fond (pas

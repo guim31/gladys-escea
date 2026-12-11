@@ -97,12 +97,13 @@ test('only the changes are published', async (t) => {
   assert.equal(world.fake.states.length, count + 1);
 });
 
-test('a lost datagram is retried; a power cut is forgiven once, then offline, then back', async (t) => {
+test('a lost datagram is tolerated; a power cut is forgiven once, then offline, then back', async (t) => {
   const world = await createWorld();
   t.after(() => world.stop());
   world.fire.dropNext = 1;
   await world.hub.poll({ force: true });
-  assert.equal(lastState(world, FEATURE.ONLINE), 1, 'second try answered');
+  assert.equal(lastState(world, FEATURE.ONLINE), 1, 'a lost datagram is one tolerated miss');
+  await world.hub.poll({ force: true });
 
   world.fire.mute = true;
   await world.hub.cycle({ force: true });
@@ -488,4 +489,32 @@ test('the status forgets the old address of a fireplace that moved', async (t) =
   await world.hub.cycle({ force: true });
   assert.deepEqual(world.fake.connectionStatus, { connected: true });
   assert.equal(world.fake.discoveredDevices[0].params[1].value, '127.0.0.1');
+});
+
+test('two fireplaces that both answer swap their addresses: each follows its serial', async (t) => {
+  const a = await startFakeEscea({ address: '127.0.0.1', serial: '111' });
+  const b = await startFakeEscea({ address: '127.0.0.2', port: a.port, serial: '222' });
+  const { createFakeGladys } = await import('@gladysassistant/integration-sdk/testing');
+  const { registerHandlers } = await import('../src/app.js');
+  const gladys = createFakeGladys({ config: { addresses: '127.0.0.1 127.0.0.2' } });
+  const client = createClient({ localPort: 0, remotePort: a.port, timeoutMs: 150 });
+  const hub = registerHandlers(gladys, { client, timers: false });
+  t.after(async () => {
+    hub.stop();
+    await gladys.disconnect();
+    await a.close();
+    await b.close();
+  });
+  await gladys.connect();
+  a.serial = '222';
+  a.state.roomTemperature = 25;
+  b.serial = '111';
+  for (let i = 0; i < 25; i += 1) {
+    await hub.cycle({ force: true });
+  }
+  assert.equal(hub.fireplaces.get('111').host, '127.0.0.2');
+  assert.equal(hub.fireplaces.get('222').host, '127.0.0.1');
+  assert.equal(hub.fireplaces.get('222').reading.roomTemperature, 25);
+  assert.equal(hub.fireplaces.get('111').reading.roomTemperature, 18);
+  assert.ok(hub.fireplaces.get('111').online && hub.fireplaces.get('222').online);
 });
