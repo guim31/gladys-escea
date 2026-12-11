@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-11
+
 ### Added
 
 - Escea gas fireplaces over the local network (UDP port 3300, the protocol of
@@ -22,3 +24,6 @@ the notes of the version's GitHub Release.
 - Dashboard widget: room and target temperatures, fire and fan mode, with
   on/off, setpoint and fan buttons.
 - "Test the connection" action; texts in English, French, German and Spanish.
+
+[Unreleased]: https://github.com/guim31/gladys-escea/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/guim31/gladys-escea/releases/tag/v1.0.0
