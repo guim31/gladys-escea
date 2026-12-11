@@ -1,67 +1,117 @@
-# Template de démonstration
+# Escea
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Connectez vos foyers au gaz **Escea** à Gladys, sur votre réseau local, avec le protocole
+qu'utilise l'appli Escea : sans le cloud.
+
+> **Développée sans le matériel : vos retours sont les bienvenus.** L'intégration suit la
+> spécification du protocole réseau d'Escea et la bibliothèque `pescea` utilisée par Home
+> Assistant, et elle est testée contre un foyer simulé. Dites-nous sur le forum Gladys comment
+> elle se comporte avec le vôtre.
 
 ## Ce que vous obtenez
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+Un appareil par foyer :
+
+- **feu** marche/arrêt ;
+- **température de consigne**, de 4 à 30 °C en degrés entiers ;
+- **température ambiante**, mesurée par le foyer (degrés entiers) ;
+- **ventilation boost** et **effet flamme seul**, deux interrupteurs qui s'excluent (les deux
+  coupés : ventilation automatique) ;
+- **en ligne** ou non.
+
+## Prérequis
+
+- Gladys 5.2.0 ou plus récent.
+- Un foyer au gaz Escea avec son module réseau (celui avec lequel dialogue l'appli Escea), sur le
+  même réseau local que Gladys, avec une **adresse IP fixe** (réservation DHCP dans votre box).
+- Rien d'autre : le foyer ne demande aucun mot de passe sur le réseau local.
 
 ## Configuration
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+| Réglage                            | Quoi saisir                                                                             |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| Adresses des foyers                | Adresses IP, séparées par des virgules, ex. `192.0.2.10`. Vide : utilisez la recherche. |
+| Intervalle de rafraîchissement     | 10 s à 1 min (30 s par défaut). Un petit échange UDP par foyer à chaque fois.           |
+| Autoriser les commandes            | Désactivé par défaut : voir plus bas.                                                   |
+| Langue des noms de fonctionnalités | Noms donnés aux fonctionnalités d'un nouveau foyer.                                     |
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+Enregistrez, puis utilisez **Tester la connexion** : elle affiche le numéro de série de chaque
+foyer, s'il est allumé et la température ambiante, ou pourquoi il ne répond pas. Les foyers
+apparaissent alors dans l'onglet **Découverte** : ajoutez-les.
 
-## Actions
+## Recherche
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+L'onglet **Découverte** sait aussi chercher : Gladys diffuse sur votre réseau la requête « recherche
+de foyers » du protocole (port UDP 3300, que l'écran d'installation vous demande d'autoriser) et
+propose les foyers qui répondent. Selon le firmware, le foyer peut envoyer sa réponse là où Gladys
+n'écoute pas : si la recherche ne trouve rien, saisissez l'adresse dans la configuration. Une fois
+ajouté, un foyer est lu à sa dernière adresse connue même s'il n'est pas dans la configuration, et
+retrouvé à une nouvelle adresse dès que vous la saisissez.
+
+## Commandes
+
+Tant que **Autoriser les commandes** est désactivé, Gladys ne fait que lire les foyers : tout
+changement est refusé, en rouge. Une fois activé, le feu, la consigne, la ventilation boost et
+l'effet flamme se règlent depuis l'appareil, le widget et les scènes. Les commandes génériques
+d'interrupteur du cœur (« allumer/éteindre les interrupteurs » dans une scène ou dans le chat)
+atteignent alors aussi le feu. Le widget demande une confirmation avant d'allumer ou d'éteindre.
+
+Un feu au gaz que personne ne surveille est un risque : n'autorisez les commandes que si vous
+acceptez qu'une scène, ou un appui malheureux, allume le foyer.
+
+Comment le foyer se comporte :
+
+- Après un allumage ou une extinction, il lui faut environ une minute avant la commande suivante :
+  Gladys indique combien de secondes attendre. L'extinction est toujours envoyée, même pendant
+  cette minute ou quand le foyer semble injoignable.
+- La ventilation boost et l'effet flamme sont refusés tant que le feu est éteint (Gladys relit le
+  foyer juste avant) : le foyer s'allumerait tout seul. En activer un coupe l'autre ; en couper un
+  laisse l'autre tel quel.
+- Une commande que le foyer n'accuse pas peut tout de même s'appliquer : vérifiez son état avant
+  de réessayer.
 
 ## Scènes
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+Déclencheur **Escea : consigne atteinte** : le foyer est allumé et la pièce vient d'atteindre sa
+température de consigne (elle était en dessous à la lecture précédente). Filtre par foyer.
+Variables : nom du foyer, température ambiante, température de consigne. Il ne se déclenche
+jamais au démarrage de l'intégration, ni au retour d'un foyer injoignable.
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+Action **Commande du foyer Escea** (demande « Autoriser les commandes ») : allumer, en réglant
+d'abord la consigne si besoin, ou éteindre (la consigne est alors ignorée). Elle échoue en rouge
+si le foyer refuse ou ne répond pas.
 
 ## Tableau de bord
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+Le widget **Escea** affiche les températures ambiante et de consigne, puis le feu et le mode de
+ventilation. Avec les commandes autorisées, il ajoute **Allumer**, **Éteindre**, un bouton qui
+ouvre un formulaire pour la consigne et, quand le feu est allumé, **Boost** et **Flamme seule**
+(un nouvel appui revient à la ventilation automatique). Le réglage **Masquer** retire le bloc
+d'état, les boutons marche/arrêt, le bouton de consigne ou les boutons de ventilation.
+
+## Limites
+
+- Développée sans le matériel : le protocole vient de la spécification d'Escea et de pescea ; le
+  comportement exact de chaque modèle et firmware n'est pas connu. Dites-le-nous.
+- Les programmations du foyer restent dans l'appli Escea.
+- Les températures sont en degrés entiers : c'est ce qu'envoie le foyer.
+- Le protocole n'a pas de mot de passe : n'importe qui sur votre réseau local peut commander le
+  foyer, comme avec l'appli Escea.
+- La recherche peut ne rien trouver (voir plus haut) : il faut alors saisir l'adresse.
 
 ## Dépannage
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+- **Ne répond pas** : vérifiez l'adresse, que le foyer est sous tension et répond dans l'appli
+  Escea, et que Gladys et le foyer sont sur le même réseau. Un pare-feu doit laisser passer le
+  port UDP 3300.
+- **Pas un foyer Escea** : un autre appareil a répondu à cette adresse.
+- **Injoignable** (en ligne à 0) : le foyer n'a pas répondu deux fois de suite ; ses dernières
+  valeurs restent. Il est de nouveau identifié par son numéro de série dès qu'il répond.
+- Journaux : réglez `LOG_LEVEL=debug` pour voir chaque échange.
+
+## Crédits
+
+Construite à partir de la spécification des communications réseau des foyers Escea et de ce que
+[pescea](https://github.com/lazdavila/pescea) (Laz Davila, GPL-3.0) a appris des foyers, tel que
+l'utilise l'intégration Home Assistant `escea` (Apache 2.0). Aucun code n'a été copié. Sans lien
+avec Escea.

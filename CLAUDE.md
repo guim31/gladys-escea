@@ -16,8 +16,8 @@ its only runtime dependency. It started from the official JavaScript template.
 ```bash
 npm install
 npm test                                  # node --test, the built-in runner
-node --test test/devices.test.js          # one file
-node --test --test-name-pattern "plug"    # tests whose name matches
+node --test test/hub.test.js              # one file
+node --test --test-name-pattern "busy"    # tests whose name matches
 npm run lint                              # ESLint
 npm run format:check                      # Prettier, as the CI runs it
 npm run format                            # Prettier, fix in place
@@ -31,16 +31,21 @@ pushing.
 ## Architecture
 
 ```
-index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
+index.js                          SDK wiring only (handlers in src/app.js)
+src/app.js                        registers every handler on the SDK (or its fake Gladys)
+src/hub.js                        the fireplaces: addresses, refresh timer, states, events, commands
+src/devices.js                    the Gladys device, its features (keys forever) and states
+src/escea/protocol.js             15-byte frames: encode commands, decode answers (pure)
+src/escea/client.js               UDP client on port 3300, one exchange at a time, retries
+src/widgets.js                    dashboard widget "escea"
+src/scenes.js                     scene action "fireplace_command"
+src/i18n.js                       every text, en/fr/de/es; ActionFailure
+src/issues.js                     repeated failures logged once
 src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
-gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
+gladys-assistant-integration.json manifest
+docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys
+test/                             node --test, SDK fake Gladys + fake fireplace (test/helpers)
+test/fixtures/escea/frames.json   frames of the specification and of pescea (serial anonymized)
 .github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
 ```
 
@@ -58,7 +63,7 @@ test/                             node --test, against the SDK's fake Gladys (in
   one, `0`/`0` for a feature without a range (text, image...). A missing one
   can pass the publication on a core that does not check it, then fail when
   the user clicks "Add" (HTTP 422 `t_device_feature.min cannot be null`). The
-  SDK's fake Gladys refuses it on publication, and `test/devices.test.js`
+  SDK's fake Gladys refuses it on publication, and `test/gladys-rules.test.js`
   checks them.
 - **The container rootfs is read-only.** Write only under `/data`, the one
   writable volume. Never log tokens, passwords or API keys.
@@ -78,8 +83,8 @@ test/                             node --test, against the SDK's fake Gladys (in
   `type: "provider"`: 5.1.0). `test/manifest.test.js` ties the manifest to the
   code (defaults, action, scene and widget handlers): change both sides
   together.
-- **User-facing text** is bilingual (English and French): action messages,
-  manifest texts, and `docs/en.md` / `docs/fr.md`, kept in sync.
+- **User-facing text** is in English, French, German and Spanish: action
+  messages, manifest texts, and `docs/{en,fr,de,es}.md`, kept in sync.
 - **Style.** Prettier formats, ESLint catches mistakes. Comments explain why,
   in English. Tests never touch the network.
 
@@ -259,3 +264,48 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - Docs `en`, `fr`, `de`, `es` avec les mêmes sections.
 - Chauffe, ouverture, sécurité : ne rien rendre pilotable « comme un thermostat » ou par un assistant
   vocal quand une erreur serait dangereuse (leçon d'OctoPrint).
+
+## Escea (propre à cette intégration)
+
+- **Protocole** (spécification Kamahi Electronics 0.3 de 2014, PDF publié avec pescea, GPL-3.0 :
+  lu, pas copié) : UDP port 3300, trames de 15 octets `0x47 | id | taille | 10 données | CRC |
+0x46`, CRC = somme des octets 2 à 13 modulo 256. `SEARCH_FOR_FIRES` 0x50 → `I_AM_A_FIRE` 0x90
+  (série sur 4 octets big endian, puis un PIN jamais lu ni stocké ; certains firmwares envoient une
+  mauvaise taille : non vérifiée), `STATUS_PLEASE` 0x31 → `STATUS` 0x80 (minuteurs, feu, boost,
+  effet flamme, consigne, ambiance, en octets entiers), commandes acquittées `POWER_ON/OFF`
+  0x39/0x3A, `FAN_BOOST_ON/OFF` 0x37/0x38, `FLAME_EFFECT_ON/OFF` 0x56/0x55, `NEW_SET_TEMP` 0x57
+  (1 octet, 4 à 30 °C).
+- **Port de réponse** : pescea écoute les réponses sur 3300 en envoyant depuis un autre port, donc
+  le foyer répond au port 3300. Le client envoie **et** écoute sur une seule socket liée à 3300 :
+  dans la sandbox (pont + NAT), la réponse revient par l'entrée conntrack de la requête, qu'elle
+  vise le port source ou 3300 (tant que le NAT garde le port, cas normal). Aucun port publié.
+  Vérifié en Docker contre le faux foyer dans un autre conteneur, pas contre un vrai foyer.
+- **Recherche** : `scanNetwork('udp-active-broadcast', { port: 3300 })` (cœur ≥ 5.2.0, déclaré dans
+  `network_discovery`). Le cœur émet depuis un port éphémère : si le firmware répond au port 3300,
+  la recherche ne remonte rien. Un scan passif `udp-broadcast` en parallèle est impossible (un seul
+  scan à la fois par intégration, 409). D'où l'adresse saisie comme voie principale, documentée.
+- **Quirks repris de pescea** : ~66 s « occupé » après marche/arrêt (pas de lecture, commandes
+  refusées avec le temps restant, sauf l'extinction toujours envoyée) ; changer le mode de
+  ventilation d'un foyer éteint l'**allume** : commandes boost/effet flamme refusées feu éteint, et
+  boutons du widget cachés. Boost et effet flamme s'excluent : on coupe l'autre d'abord.
+- Un échange à la fois sur la socket ; deux essais par commande, un seul par lecture de fond (une commande
+  n'attend la socket que le temps d'un échange) ; l'extinction n'est jamais abandonnée en file ;
+  un échange d'adresses entre deux foyers en ligne est suivi par la série ; une lecture manquée tolérée
+  avant « hors ligne ». Une adresse est ré-identifiée (série) à chaque retour d'un foyer injoignable
+  (DHCP). Les appareils ajoutés gardent leur adresse dans le param `IP_ADDRESS`.
+- Après une commande, l'état attendu est publié tout de suite, puis relu en tâche de fond (pas
+  d'attente : budget de 5 s du cœur pour `onSetValue`).
+- **Choix** : feu, boost et effet flamme en `switch/binary` (pas `light`), consigne en
+  `thermostat/target-temperature`, ambiance en `temperature-sensor/decimal`, en ligne en
+  `input/binary`. Commandes gardées par `allow_control` (désactivé par défaut, note « Chauffe »).
+  Déclencheur `target_temperature_reached` (franchissement entre deux lectures, feu allumé), pas de
+  déclencheur d'état qui doublonnerait le cœur. Widget : 8 composants au plus.
+- Tests : faux foyer UDP réel (`test/helpers/fakeEscea.js`), client sur port 0 et port distant
+  configurable ; deux foyers sur 127.0.0.1 et 127.0.0.2.
+- **Relecture du 11/12** (état périmé = feu au gaz) : l'extinction part toujours, même si la dernière
+  lecture dit « éteint » ou si le foyer semble injoignable ; boost et effet flamme relisent le foyer
+  juste avant (priorité dans la file) ; les commandes passent devant les lectures de fond et ne
+  partent pas après 3 s d'attente (« occupé, rien envoyé ») ; une lecture lancée avant une commande
+  est jetée (compteur `commands`) ; la fenêtre « occupé » survit à un redémarrage du hub ; le statut
+  de connexion ignore les adresses quittées ; identification toutes les 10 lectures (échange
+  d'adresses DHCP).

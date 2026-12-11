@@ -1,41 +1,37 @@
 // -----------------------------------------------------------------------------
-// Scene actions (SDK v0.14+, Gladys 5.1+).
+// Scene actions (manifest `scene_actions`, Gladys 5.1+). Keys are forever.
 //
-// A scene action is an OPERATION a scene author places in a scene, with
-// parameters and a result: "identify this device", "take a snapshot", "clean
-// these rooms". Each one is declared in the manifest `scene_actions` field
-// (key, label, `fields` in the config_schema grammar, scalar `outputs`) and
-// handled here, keyed by that same `key`; index.js registers every entry with
-// `gladys.onSceneAction(key, ...)`.
-//
-// Scene TRIGGERS are the other direction ("this happened"): they are fired by
-// the device that observes the event, see src/devices/motionSensor.js.
-//
-// The rules that matter:
-//   - `fields` arrive RESOLVED: scene variables substituted, defaults applied,
-//     validated by the core; a `"source": "devices"` field is the chosen
-//     device external_id;
-//   - resolve an object of the declared `outputs` (scalars only), readable by
-//     the following actions of the scene, or `undefined` for none. Keys not
-//     declared in the manifest are dropped by the core;
-//   - throwing fails THIS action only: the scene logs it and continues. A
-//     scene action is never a condition: return an output and let the scene
-//     author gate on it;
-//   - never fire a scene event as a consequence of a received action: a scene
-//     bound to that event would loop through the integration.
+// `fireplace_command` turns the fireplace on or off and, when turning on,
+// optionally sets its target temperature first ("light the fireplace at
+// 22 °C" in one step: once lit, the fireplace takes no command for about a
+// minute). It fails in red when the fireplace refuses or does not answer,
+// which the core's "control a device" action cannot report. Needs
+// "Allow commands".
 // -----------------------------------------------------------------------------
 
 import { createLogger } from '@gladysassistant/integration-sdk';
-import { signalDevice } from './devices/index.js';
+import { ActionFailure, MESSAGES } from './i18n.js';
 
 const logger = createLogger({ name: 'scenes' });
 
 export const SCENE_ACTIONS = {
-  // The ack is awaited under the action's `timeout_seconds` (15 s in the
-  // manifest), counted from the moment the scene reaches the action.
-  async identify_device(gladys, { fields, config }) {
-    logger.info(`Scene action identify_device <- ${fields.device}`);
-    const signalled = await signalDevice(gladys, fields.device, config);
-    return { signalled };
+  /**
+   * @param {import('./hub.js').EsceaHub} hub
+   * @param {{ fireplace: string, command: 'turn_on'|'turn_off', target_temperature?: number|string|null }} fields
+   */
+  async fireplace_command(hub, fields) {
+    logger.debug(`Scene action fireplace_command <- ${fields.command}`);
+    if (fields.command !== 'turn_on' && fields.command !== 'turn_off') {
+      throw new ActionFailure(MESSAGES.unknownCommand);
+    }
+    const on = fields.command === 'turn_on';
+    const celsius = fields.target_temperature;
+    // The temperature only matters when lighting: a turn-off never depends on
+    // it (a "nobody home → turn off" scene must not fail on a bad value).
+    if (on && celsius !== undefined && celsius !== null && celsius !== '') {
+      await hub.setTemperature(fields.fireplace, celsius);
+    }
+    await hub.turn(fields.fireplace, on);
+    return undefined;
   },
 };

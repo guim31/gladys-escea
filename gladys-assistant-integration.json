@@ -1,177 +1,442 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Escea",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Escea gas fireplaces, locally: on/off, target temperature, fan boost, flame effect.",
+    "fr": "Foyers au gaz Escea en local : marche/arrêt, consigne, ventilation boost, effet flamme.",
+    "de": "Escea-Gaskamine lokal: Ein/Aus, Solltemperatur, Gebläse-Boost, Flammeneffekt.",
+    "es": "Chimeneas de gas Escea en local: encendido, consigna, ventilación boost, efecto llama."
   },
   "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
-  "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "docker_image": "ghcr.io/guim31/gladys-escea:1.0.0",
+  "gladys_version": ">=5.2.0",
+  "cover_image": "https://raw.githubusercontent.com/guim31/gladys-escea/main/cover.png",
+  "categories": ["climate"],
+  "transports": ["local"],
+  "network_discovery": [
+    {
+      "type": "udp-active-broadcast",
+      "ports": [3300]
+    }
+  ],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Before you start",
+        "fr": "Avant de commencer",
+        "de": "Bevor du anfängst",
+        "es": "Antes de empezar"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Gladys talks to Escea gas fireplaces fitted with a network module on your local network (UDP port 3300), as the Escea app does, without the cloud. Search for them in the Discover tab, or enter their addresses below. Give each fireplace a fixed IP address in your router.",
+        "fr": "Gladys dialogue avec les foyers au gaz Escea équipés d'un module réseau sur votre réseau local (port UDP 3300), comme l'appli Escea, sans le cloud. Recherchez-les dans l'onglet Découverte, ou saisissez leurs adresses ci-dessous. Donnez à chaque foyer une adresse IP fixe dans votre box.",
+        "de": "Gladys spricht mit Escea-Gaskaminen mit Netzwerkmodul in deinem lokalen Netzwerk (UDP-Port 3300), wie die Escea-App, ohne Cloud. Suche sie im Tab Entdecken oder gib unten ihre Adressen ein. Gib jedem Kamin in deinem Router eine feste IP-Adresse.",
+        "es": "Gladys se comunica con las chimeneas de gas Escea con módulo de red en su red local (puerto UDP 3300), como la app de Escea, sin la nube. Búsquelas en la pestaña Descubrir o introduzca sus direcciones abajo. Asigne a cada chimenea una dirección IP fija en su router."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://escea.com",
+          "label": {
+            "en": "Escea website",
+            "fr": "Site d'Escea",
+            "de": "Escea-Website",
+            "es": "Sitio web de Escea"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "addresses",
+      "type": "string",
+      "label": {
+        "en": "Fireplace addresses",
+        "fr": "Adresses des foyers",
+        "de": "Adressen der Kamine",
+        "es": "Direcciones de las chimeneas"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
-    },
-    {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
       "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+        "en": "IP addresses, separated by commas. Leave empty to rely on the search of the Discover tab.",
+        "fr": "Adresses IP, séparées par des virgules. Laissez vide pour vous fier à la recherche de l'onglet Découverte.",
+        "de": "IP-Adressen, durch Kommas getrennt. Leer lassen, um dich auf die Suche im Tab Entdecken zu verlassen.",
+        "es": "Direcciones IP, separadas por comas. Déjelo vacío para usar la búsqueda de la pestaña Descubrir."
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
+      "placeholder": {
+        "en": "e.g. 192.0.2.10, 192.0.2.11",
+        "fr": "ex. 192.0.2.10, 192.0.2.11",
+        "de": "z. B. 192.0.2.10, 192.0.2.11",
+        "es": "p. ej. 192.0.2.10, 192.0.2.11"
+      },
       "required": false,
-      "default": "celsius",
+      "default": ""
+    },
+    {
+      "key": "poll_interval",
+      "type": "select",
+      "label": {
+        "en": "Refresh interval",
+        "fr": "Intervalle de rafraîchissement",
+        "de": "Aktualisierungsintervall",
+        "es": "Intervalo de actualización"
+      },
+      "description": {
+        "en": "How often each fireplace is read (one UDP exchange each time).",
+        "fr": "Fréquence de lecture de chaque foyer (un échange UDP à chaque fois).",
+        "de": "Wie oft jeder Kamin gelesen wird (jedes Mal ein UDP-Austausch).",
+        "es": "Frecuencia de lectura de cada chimenea (un intercambio UDP cada vez)."
+      },
+      "required": false,
+      "default": "30",
       "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+        {
+          "value": "10",
+          "label": {
+            "en": "10 seconds",
+            "fr": "10 secondes",
+            "de": "10 Sekunden",
+            "es": "10 segundos"
+          }
+        },
+        {
+          "value": "15",
+          "label": {
+            "en": "15 seconds",
+            "fr": "15 secondes",
+            "de": "15 Sekunden",
+            "es": "15 segundos"
+          }
+        },
+        {
+          "value": "30",
+          "label": {
+            "en": "30 seconds",
+            "fr": "30 secondes",
+            "de": "30 Sekunden",
+            "es": "30 segundos"
+          }
+        },
+        {
+          "value": "60",
+          "label": {
+            "en": "1 minute",
+            "fr": "1 minute",
+            "de": "1 Minute",
+            "es": "1 minuto"
+          }
+        }
       ]
     },
     {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "key": "allow_control",
+      "type": "boolean",
+      "label": {
+        "en": "Allow commands",
+        "fr": "Autoriser les commandes",
+        "de": "Befehle erlauben",
+        "es": "Permitir órdenes"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "On/off, target temperature, fan boost and flame effect from Gladys. Off by default: a command (or a scene) lights a gas fire nobody may be watching.",
+        "fr": "Marche/arrêt, consigne, ventilation boost et effet flamme depuis Gladys. Désactivé par défaut : une commande (ou une scène) allume un feu au gaz que personne ne surveille peut-être.",
+        "de": "Ein/Aus, Solltemperatur, Gebläse-Boost und Flammeneffekt aus Gladys. Standardmäßig aus: Ein Befehl (oder eine Szene) zündet ein Gasfeuer, das vielleicht niemand beaufsichtigt.",
+        "es": "Encendido, consigna, ventilación boost y efecto llama desde Gladys. Desactivado por defecto: una orden (o una escena) enciende un fuego de gas que quizá nadie vigila."
       },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": false
+    },
+    {
+      "key": "language",
+      "type": "select",
+      "label": {
+        "en": "Language of the feature names",
+        "fr": "Langue des noms de fonctionnalités",
+        "de": "Sprache der Funktionsnamen",
+        "es": "Idioma de los nombres de las funciones"
+      },
+      "description": {
+        "en": "Names given to the features of a new fireplace.",
+        "fr": "Noms donnés aux fonctionnalités d'un nouveau foyer.",
+        "de": "Namen der Funktionen eines neuen Kamins.",
+        "es": "Nombres de las funciones de una chimenea nueva."
+      },
+      "required": false,
+      "default": "fr",
+      "options": [
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais",
+            "de": "Englisch",
+            "es": "Inglés"
+          }
+        },
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français",
+            "de": "Französisch",
+            "es": "Francés"
+          }
+        },
+        {
+          "value": "de",
+          "label": {
+            "en": "German",
+            "fr": "Allemand",
+            "de": "Deutsch",
+            "es": "Alemán"
+          }
+        },
+        {
+          "value": "es",
+          "label": {
+            "en": "Spanish",
+            "fr": "Espagnol",
+            "de": "Spanisch",
+            "es": "Español"
+          }
+        }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
+      "key": "test_connection",
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion",
+        "de": "Verbindung testen",
+        "es": "Probar la conexión"
+      },
+      "timeout_seconds": 60
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "target_temperature_reached",
+      "label": {
+        "en": "Escea: target temperature reached",
+        "fr": "Escea : consigne atteinte",
+        "de": "Escea: Solltemperatur erreicht",
+        "es": "Escea: consigna alcanzada"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "The fireplace is on and the room just reached its target temperature.",
+        "fr": "Le foyer est allumé et la pièce vient d'atteindre sa température de consigne.",
+        "de": "Der Kamin ist an und der Raum hat gerade seine Solltemperatur erreicht.",
+        "es": "La chimenea está encendida y la habitación acaba de alcanzar su temperatura de consigna."
       },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
+          "label": {
+            "en": "Fireplace",
+            "fr": "Foyer",
+            "de": "Kamin",
+            "es": "Chimenea"
+          }
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "fireplace",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Fireplace name",
+            "fr": "Nom du foyer",
+            "de": "Name des Kamins",
+            "es": "Nombre de la chimenea"
+          }
+        },
+        {
+          "key": "room_temperature",
+          "type": "number",
+          "label": {
+            "en": "Room temperature",
+            "fr": "Température ambiante",
+            "de": "Raumtemperatur",
+            "es": "Temperatura ambiente"
+          }
+        },
+        {
+          "key": "target_temperature",
+          "type": "number",
+          "label": {
+            "en": "Target temperature",
+            "fr": "Température de consigne",
+            "de": "Solltemperatur",
+            "es": "Temperatura de consigna"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "fireplace_command",
+      "label": {
+        "en": "Escea fireplace command",
+        "fr": "Commande du foyer Escea",
+        "de": "Escea-Kaminbefehl",
+        "es": "Orden de la chimenea Escea"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Turn the fireplace on, at a target temperature if given, or off. Needs \"Allow commands\".",
+        "fr": "Allume le foyer, à une consigne si besoin, ou l'éteint. Demande « Autoriser les commandes ».",
+        "de": "Schaltet den Kamin ein, auf Wunsch mit Solltemperatur, oder aus. Braucht „Befehle erlauben“.",
+        "es": "Enciende la chimenea, con una consigna si lo desea, o la apaga. Requiere «Permitir órdenes»."
+      },
+      "timeout_seconds": 30,
       "fields": [
         {
-          "key": "device",
+          "key": "fireplace",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": {
+            "en": "Fireplace",
+            "fr": "Foyer",
+            "de": "Kamin",
+            "es": "Chimenea"
+          },
           "required": true
-        }
-      ],
-      "outputs": [
+        },
         {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "key": "command",
+          "type": "select",
+          "label": {
+            "en": "Command",
+            "fr": "Commande",
+            "de": "Befehl",
+            "es": "Orden"
+          },
+          "required": true,
+          "options": [
+            {
+              "value": "turn_on",
+              "label": {
+                "en": "Turn on",
+                "fr": "Allumer",
+                "de": "Einschalten",
+                "es": "Encender"
+              }
+            },
+            {
+              "value": "turn_off",
+              "label": {
+                "en": "Turn off",
+                "fr": "Éteindre",
+                "de": "Ausschalten",
+                "es": "Apagar"
+              }
+            }
+          ]
+        },
+        {
+          "key": "target_temperature",
+          "type": "number",
+          "label": {
+            "en": "Target temperature when turning on (4 to 30 °C, optional)",
+            "fr": "Consigne à l'allumage (4 à 30 °C, facultatif)",
+            "de": "Solltemperatur beim Einschalten (4 bis 30 °C, optional)",
+            "es": "Consigna al encender (4 a 30 °C, opcional)"
+          },
+          "min": 4,
+          "max": 30
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "escea",
+      "label": {
+        "en": "Escea",
+        "fr": "Escea",
+        "de": "Escea",
+        "es": "Escea"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Room and target temperatures, fire and fan mode of the fireplace, with buttons.",
+        "fr": "Températures ambiante et de consigne, feu et ventilation du foyer, avec boutons.",
+        "de": "Raum- und Solltemperatur, Feuer und Gebläse des Kamins, mit Tasten.",
+        "es": "Temperaturas ambiente y de consigna, fuego y ventilación de la chimenea, con botones."
+      },
+      "icon": "thermometer",
+      "action_timeout_seconds": 30,
+      "settings": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Fireplace",
+            "fr": "Foyer",
+            "de": "Kamin",
+            "es": "Chimenea"
+          },
+          "required": true
+        },
+        {
+          "key": "hide",
+          "type": "multi_select",
+          "label": {
+            "en": "Hide",
+            "fr": "Masquer",
+            "de": "Ausblenden",
+            "es": "Ocultar"
+          },
+          "description": {
+            "en": "Blocks to leave out of the widget. The buttons only show when commands are allowed.",
+            "fr": "Blocs à retirer du widget. Les boutons n'apparaissent que si les commandes sont autorisées.",
+            "de": "Blöcke, die im Widget fehlen sollen. Die Tasten erscheinen nur, wenn Befehle erlaubt sind.",
+            "es": "Bloques que se quitan del widget. Los botones solo aparecen si se permiten las órdenes."
+          },
+          "options": [
+            {
+              "value": "status",
+              "label": {
+                "en": "Fire and fan",
+                "fr": "Feu et ventilation",
+                "de": "Feuer und Gebläse",
+                "es": "Fuego y ventilación"
+              }
+            },
+            {
+              "value": "on_off_buttons",
+              "label": {
+                "en": "On and off buttons",
+                "fr": "Boutons marche/arrêt",
+                "de": "Ein/Aus-Tasten",
+                "es": "Botones de encendido"
+              }
+            },
+            {
+              "value": "setpoint_button",
+              "label": {
+                "en": "Setpoint button",
+                "fr": "Bouton de consigne",
+                "de": "Sollwert-Taste",
+                "es": "Botón de consigna"
+              }
+            },
+            {
+              "value": "fan_buttons",
+              "label": {
+                "en": "Fan buttons",
+                "fr": "Boutons de ventilation",
+                "de": "Gebläse-Tasten",
+                "es": "Botones de ventilación"
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }
