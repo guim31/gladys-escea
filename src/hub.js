@@ -628,8 +628,9 @@ export class EsceaHub {
       [[on ? COMMAND.POWER_ON : COMMAND.POWER_OFF]],
       on ? 'turned on' : 'turned off',
     );
-    if (fireplace.reading?.on !== on) {
-      // Already in that state: the fireplace has nothing to light or stop.
+    if (on || fireplace.reading?.on !== on) {
+      // Always after POWER_ON (the last read may be stale: it may be lighting
+      // now); after POWER_OFF only if the fire was on.
       fireplace.busyUntil = this.now() + BUSY_MS;
     }
     await this.applied(fireplace, { on });
