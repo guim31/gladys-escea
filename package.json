@@ -1,8 +1,8 @@
 {
-  "name": "gladys-integration-template-js",
+  "name": "gladys-escea",
   "version": "1.0.0",
   "private": true,
-  "description": "Official starter template to build an external integration for Gladys Assistant with the JavaScript SDK.",
+  "description": "Escea gas fireplaces for Gladys Assistant, over the local network (UDP).",
   "type": "module",
   "main": "index.js",
   "scripts": {

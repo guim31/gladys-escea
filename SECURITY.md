@@ -30,6 +30,19 @@ Gladys before reporting a problem.
 
 In scope: the code of this repository and the Docker image it publishes.
 
+What the integration holds: the addresses of the fireplaces, stored by Gladys
+in the integration configuration, and their serial numbers, kept in the
+devices. Nothing is written to `/data`. The PIN the fireplace sends with its
+serial number is never read, stored nor logged.
+
+Network: the container only talks to Gladys and, in UDP on port 3300, to the
+addresses of the fireplaces (it listens on that port inside the container; no
+port is published on the host). The search of the Discover tab asks the Gladys
+core to broadcast one fixed request on UDP port 3300, declared in the manifest
+and shown on the install screen. The Escea protocol has no authentication nor
+encryption: anyone on the local network can read and command the fireplaces,
+which is why commands from Gladys are off until "Allow commands" is ticked.
+
 Out of scope: Gladys Assistant itself (see its
 [security policy](https://github.com/GladysAssistant/Gladys/security/policy)),
-and the third-party services and devices the integration talks to.
+the fireplace and its network module, and the Escea app.

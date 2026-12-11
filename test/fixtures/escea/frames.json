@@ -1,0 +1,12 @@
+{
+  "_source": "Status request: Kamahi Electronics specification 0.3, page 3 example. Answers: built byte by byte from Tables 1-2 of the specification and pescea message.py mock_response (serial anonymized; PIN 9999 as in pescea).",
+  "status_please": "473100000000000000000000003146",
+  "search_for_fires": "475000000000000000000000005046",
+  "new_set_temp_22": "475701160000000000000000006e46",
+  "status_off": "47800600000000151200000000ad46",
+  "status_on_flame_effect": "47800600010001161300000000b146",
+  "status_on_fan_boost_timers": "478006010101001e0400000000ab46",
+  "i_am_a_fire": "4790060001e240270f00000000ef46",
+  "i_am_a_fire_bad_size": "4790040001e240270f00000000ed46",
+  "power_on_ack": "478d00000000000000000000008d46"
+}
