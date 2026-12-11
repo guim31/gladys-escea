@@ -63,9 +63,10 @@ Wie sich der Kamin verhält:
 
 - Nach dem Ein- oder Ausschalten braucht er etwa eine Minute bis zum nächsten Befehl: Gladys
   sagt, wie viele Sekunden du warten musst. Das Ausschalten wird immer gesendet, auch in dieser
-  Minute.
-- Gebläse-Boost und Flammeneffekt werden abgelehnt, solange das Feuer aus ist: Der Kamin würde
-  von selbst zünden.
+  Minute oder wenn der Kamin unerreichbar scheint.
+- Gebläse-Boost und Flammeneffekt werden abgelehnt, solange das Feuer aus ist (Gladys liest den
+  Kamin direkt davor): Der Kamin würde von selbst zünden. Einen einschalten schaltet den anderen
+  aus; einen ausschalten lässt den anderen, wie er ist.
 - Ein Befehl, den der Kamin nicht bestätigt, kann trotzdem ausgeführt werden: Prüfe den Zustand,
   bevor du es erneut versuchst.
 

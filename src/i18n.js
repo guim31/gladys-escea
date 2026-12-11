@@ -183,6 +183,12 @@ export const MESSAGES = {
     de: `${where} hat den Befehl nicht bestätigt: Er kann ihn noch ausführen. Prüfe den Zustand, bevor du es erneut versuchst.`,
     es: `${where} no ha confirmado la orden: aún puede aplicarla. Compruebe su estado antes de volver a intentarlo.`,
   }),
+  notSent: (where) => ({
+    en: `${where} is busy with another exchange: nothing was sent, try again in a few seconds.`,
+    fr: `${where} est occupé par un autre échange : rien n'a été envoyé, réessayez dans quelques secondes.`,
+    de: `${where} ist mit einem anderen Austausch beschäftigt: Nichts wurde gesendet, versuche es in ein paar Sekunden erneut.`,
+    es: `${where} está ocupada con otro intercambio: no se ha enviado nada, inténtelo de nuevo en unos segundos.`,
+  }),
   busy: (where, seconds) => ({
     en: `${where} is still turning on or off: try again in ${seconds} s.`,
     fr: `${where} est encore en train de s'allumer ou de s'éteindre : réessayez dans ${seconds} s.`,

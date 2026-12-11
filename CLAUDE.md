@@ -301,3 +301,10 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
   déclencheur d'état qui doublonnerait le cœur. Widget : 8 composants au plus.
 - Tests : faux foyer UDP réel (`test/helpers/fakeEscea.js`), client sur port 0 et port distant
   configurable ; deux foyers sur 127.0.0.1 et 127.0.0.2.
+- **Relecture du 11/12** (état périmé = feu au gaz) : l'extinction part toujours, même si la dernière
+  lecture dit « éteint » ou si le foyer semble injoignable ; boost et effet flamme relisent le foyer
+  juste avant (priorité dans la file) ; les commandes passent devant les lectures de fond et ne
+  partent pas après 3 s d'attente (« occupé, rien envoyé ») ; une lecture lancée avant une commande
+  est jetée (compteur `commands`) ; la fenêtre « occupé » survit à un redémarrage du hub ; le statut
+  de connexion ignore les adresses quittées ; identification toutes les 10 lectures (échange
+  d'adresses DHCP).

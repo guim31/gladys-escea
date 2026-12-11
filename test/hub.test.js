@@ -223,7 +223,7 @@ test('fan boost and flame effect exclude each other; refused while the fire is o
   assert.deepEqual(sent(), ['FAN_BOOST_OFF', 'FLAME_EFFECT_ON']);
   world.fire.commands.length = 0;
   await world.fake.setValue(device, featureOf(device, FEATURE.FLAME_EFFECT), 0);
-  assert.deepEqual(sent(), ['FAN_BOOST_OFF', 'FLAME_EFFECT_OFF']);
+  assert.deepEqual(sent(), ['FLAME_EFFECT_OFF'], 'the fan boost is left alone');
   assert.deepEqual([world.fire.state.fanBoost, world.fire.state.flameEffect], [false, false]);
 });
 
@@ -386,7 +386,106 @@ test('two fireplaces, and one that moves to the address of the other (DHCP)', as
   a.serial = '222';
   b.mute = true;
   hub.fireplaces.get('111').online = false;
-  await hub.cycle({ force: true });
+  // 222 still seems online at its old address: taken there once it stopped answering.
+  for (let i = 0; i < 3; i += 1) {
+    await hub.cycle({ force: true });
+  }
   const placed = gladys.fake.discoveredDevices.map((d) => d.params.map((p) => p.value).join('@'));
   assert.ok(placed.includes('222@127.0.0.1'), placed.join(' '));
+});
+
+test('turning off is always sent, even if the last read said off or the fireplace seems offline', async (t) => {
+  const world = await createWorld();
+  t.after(() => world.stop());
+  // Lit at the remote since the last read: Gladys still believes it is off.
+  world.fire.state.on = true;
+  const off = await world.hub.turn(world.deviceId, false);
+  assert.equal(off.en, 'Fireplace turned off.');
+  assert.equal(world.fire.state.on, false);
+
+  world.hub.fireplaces.get(SERIAL).busyUntil = 0; // the minute after turning off is over
+  world.fire.mute = true;
+  await world.hub.cycle({ force: true });
+  await world.hub.cycle({ force: true });
+  assert.equal(lastState(world, FEATURE.ONLINE), 0);
+  world.fire.mute = false;
+  world.fire.state.on = true;
+  world.hub.fireplaces.get(SERIAL).busyUntil = 0;
+  await world.hub.turn(world.deviceId, false);
+  assert.equal(world.fire.state.on, false, 'tried although marked offline');
+  world.hub.fireplaces.get(SERIAL).busyUntil = 0;
+  await assert.rejects(
+    world.hub.turn(world.deviceId, true),
+    (err) => /does not answer/.test(err.message.en),
+    'never turned on while offline',
+  );
+});
+
+test('a fan command reads the fire first: turned off at the remote, it is refused', async (t) => {
+  const world = await createWorld({ before: (fire) => (fire.state.on = true) });
+  t.after(() => world.stop());
+  world.fire.state.on = false; // since the last read
+  await assert.rejects(world.hub.setFan(world.deviceId, FEATURE.FAN_BOOST, true), (err) =>
+    /turn it on first/.test(err.message.en),
+  );
+  assert.equal(world.fire.state.on, false, 'not relit');
+  assert.ok(!world.fire.commands.includes('FAN_BOOST_ON'));
+  assert.equal(lastState(world, FEATURE.FIRE), 0, 'the fresh state is published');
+});
+
+test('a user command goes before the background reads waiting in line', async (t) => {
+  const world = await createWorld({ config: { addresses: '127.0.0.1 127.0.0.4 127.0.0.5' } });
+  t.after(() => world.stop());
+  world.fire.commands.length = 0;
+  const cycle = world.hub.cycle({ force: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  await world.hub.setTemperature(world.deviceId, 25);
+  await cycle;
+  const order = world.fire.commands.filter((x) => x !== 'STATUS_PLEASE');
+  assert.equal(order[0], 'NEW_SET_TEMP');
+});
+
+test('a command that cannot get the socket in time is not sent', async () => {
+  const fire = await startFakeEscea();
+  const client = createClient({ localPort: 0, remotePort: fire.port, timeoutMs: 200 });
+  try {
+    fire.mute = true;
+    const slow = client.status('127.0.0.1').catch(() => {});
+    await assert.rejects(client.command('127.0.0.1', 0x39, undefined, { maxWaitMs: 50 }), {
+      kind: 'busy',
+    });
+    await slow;
+    assert.ok(!fire.commands.includes('POWER_ON'));
+  } finally {
+    client.close();
+    await fire.close();
+  }
+});
+
+test('a read answered after a command is dropped, not published over it', async (t) => {
+  const world = await createWorld();
+  t.after(() => world.stop());
+  const fireplace = world.hub.fireplaces.get(SERIAL);
+  fireplace.reads = 1;
+  world.fire.state.roomTemperature = 25;
+  const read = world.hub.readHost('127.0.0.1');
+  fireplace.commands += 1; // a command went out meanwhile
+  await read;
+  assert.equal(lastState(world, FEATURE.ROOM_TEMPERATURE), 18);
+});
+
+test('the status forgets the old address of a fireplace that moved', async (t) => {
+  const first = await createWorld();
+  const created = first.gladys.devices.map((d) => structuredClone(d));
+  await first.stop();
+  for (const device of created) {
+    device.params = device.params.map((p) =>
+      p.name === 'IP_ADDRESS' ? { ...p, value: '127.0.0.3' } : p,
+    );
+  }
+  const world = await createWorld({ devices: created, create: false });
+  t.after(() => world.stop());
+  await world.hub.cycle({ force: true });
+  assert.deepEqual(world.fake.connectionStatus, { connected: true });
+  assert.equal(world.fake.discoveredDevices[0].params[1].value, '127.0.0.1');
 });

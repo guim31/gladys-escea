@@ -62,9 +62,10 @@ o una pulsación equivocada, encienda la chimenea.
 Cómo se comporta la chimenea:
 
 - Tras encender o apagar, necesita alrededor de un minuto antes de la siguiente orden: Gladys
-  indica cuántos segundos esperar. El apagado se envía siempre, incluso durante ese minuto.
-- La ventilación boost y el efecto llama se rechazan mientras el fuego está apagado: la chimenea
-  se encendería sola.
+  indica cuántos segundos esperar. El apagado se envía siempre, incluso durante ese minuto o cuando la chimenea parece inaccesible.
+- La ventilación boost y el efecto llama se rechazan mientras el fuego está apagado (Gladys lee la
+  chimenea justo antes): la chimenea se encendería sola. Activar uno desactiva el otro; desactivar
+  uno deja el otro como está.
 - Una orden que la chimenea no confirma puede aplicarse de todos modos: compruebe su estado antes
   de volver a intentarlo.
 

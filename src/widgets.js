@@ -183,7 +183,7 @@ export function createWidget(hub) {
 
     async action(actionKey, _params, { settings = {}, values } = {}) {
       const device = settings.device;
-      const mode = () => fanModeOf(hub.fireplaceOf(device)?.reading ?? {});
+      const current = (flag) => Boolean(hub.fireplaceOf(device)?.reading?.[flag]);
       switch (actionKey) {
         case WIDGET_ACTION.TURN_ON:
           return hub.turn(device, true);
@@ -196,15 +196,9 @@ export function createWidget(hub) {
           }
           return hub.setTemperature(device, values.celsius);
         case WIDGET_ACTION.FAN_BOOST:
-          return hub.setFanMode(
-            device,
-            mode() === FAN_MODE.FAN_BOOST ? FAN_MODE.AUTO : FAN_MODE.FAN_BOOST,
-          );
+          return hub.setFan(device, FEATURE.FAN_BOOST, !current('fanBoost'));
         case WIDGET_ACTION.FLAME_EFFECT:
-          return hub.setFanMode(
-            device,
-            mode() === FAN_MODE.FLAME_EFFECT ? FAN_MODE.AUTO : FAN_MODE.FLAME_EFFECT,
-          );
+          return hub.setFan(device, FEATURE.FLAME_EFFECT, !current('flameEffect'));
         default:
           throw new ActionFailure(MESSAGES.unknownCommand);
       }

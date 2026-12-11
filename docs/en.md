@@ -61,8 +61,10 @@ wrong tap, lights the fireplace.
 How the fireplace behaves:
 
 - After turning on or off, it needs about a minute before the next command: Gladys says how many
-  seconds to wait. Turning off is always sent, even during that minute.
-- Fan boost and flame effect are refused while the fire is off: the fireplace would light itself.
+  seconds to wait. Turning off is always sent, even during that minute or when the fireplace seems unreachable.
+- Fan boost and flame effect are refused while the fire is off (Gladys reads the fireplace just
+  before): the fireplace would light itself. Turning one on turns the other off; turning one off
+  leaves the other alone.
 - A command the fireplace does not acknowledge may still be applied: check its state before
   trying again.
 

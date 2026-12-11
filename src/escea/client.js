@@ -32,7 +32,7 @@ import {
 
 /**
  * kind: 'unreachable' (no answer in time), 'address' (the name does not
- * resolve), 'invalid' (a malformed answer), 'network' (the datagram could not be sent), 'port' (port 3300
+ * resolve), 'invalid' (a malformed answer), 'network' (the datagram could not be sent), 'busy' (not sent: waited too long for the socket), 'port' (port 3300
  * cannot be opened).
  */
 /** A malformed answer: the device at this address is not an Escea fireplace. */
@@ -74,7 +74,9 @@ export function createClient({
   let opening = null;
   /** The exchange waiting for its answer: { address, expected, resolve }. */
   let pending = null;
-  let queue = Promise.resolve();
+  /** Exchanges waiting for the socket, user commands first. */
+  const waiting = [];
+  let running = false;
 
   function onMessage(message, rinfo) {
     if (!pending || rinfo.address !== pending.address) {
@@ -158,48 +160,103 @@ export function createClient({
     return message;
   }
 
-  /** One command, its answer (the raw 15 bytes). Serialized. */
-  function exchange(host, command, temperature, tries = attempts) {
-    const run = async () => {
-      const frame = encodeCommand(command, temperature);
-      const address = await resolveAddress(host);
-      const udp = await open();
-      for (let attempt = 1; attempt <= tries; attempt += 1) {
-        const message = await once(udp, address, frame, EXPECTED[command]);
-        if (message) {
-          return message;
-        }
-        logger?.debug(`${address}: no answer to 0x${command.toString(16)} (try ${attempt})`);
+  /**
+   * One command, its answer (the raw 15 bytes). Serialized: one exchange at a
+   * time on the socket. `priority` exchanges (user commands) go before the
+   * background reads waiting in line; one that cannot start within
+   * `maxWaitMs` is not sent at all ('busy'), rather than obeyed after Gladys
+   * showed a timeout.
+   */
+  function exchange(
+    host,
+    command,
+    temperature,
+    { tries = attempts, priority = false, maxWaitMs } = {},
+  ) {
+    return new Promise((resolve, reject) => {
+      const job = {
+        host,
+        command,
+        temperature,
+        tries,
+        resolve,
+        reject,
+        queuedAt: performance.now(),
+        maxWaitMs,
+      };
+      if (priority) {
+        const firstBackground = waiting.findIndex((other) => !other.priority);
+        waiting.splice(firstBackground === -1 ? waiting.length : firstBackground, 0, job);
+      } else {
+        waiting.push(job);
       }
-      throw new EsceaError('unreachable', `${host}: no answer`);
-    };
-    const result = queue.then(run, run);
-    queue = result.catch(() => {});
-    return result;
+      job.priority = priority;
+      drain();
+    });
+  }
+
+  async function drain() {
+    if (running) {
+      return;
+    }
+    running = true;
+    try {
+      while (waiting.length > 0) {
+        const job = waiting.shift();
+        if (job.maxWaitMs !== undefined && performance.now() - job.queuedAt > job.maxWaitMs) {
+          job.reject(new EsceaError('busy', `${job.host}: busy, not sent`));
+          continue;
+        }
+        try {
+          job.resolve(await run(job));
+        } catch (err) {
+          job.reject(err);
+        }
+      }
+    } finally {
+      running = false;
+    }
+  }
+
+  async function run({ host, command, temperature, tries }) {
+    const frame = encodeCommand(command, temperature);
+    const address = await resolveAddress(host);
+    const udp = await open();
+    for (let attempt = 1; attempt <= tries; attempt += 1) {
+      const message = await once(udp, address, frame, EXPECTED[command]);
+      if (message) {
+        return message;
+      }
+      logger?.debug(`${address}: no answer to 0x${command.toString(16)} (try ${attempt})`);
+    }
+    throw new EsceaError('unreachable', `${host}: no answer`);
   }
 
   return {
-    /** The serial number of the fireplace at this address (`attempts`: fewer tries). */
-    async identify(host, { attempts: tries } = {}) {
+    /**
+     * The serial number of the fireplace at this address. Options of every
+     * call: `tries` (attempts), `priority`, `maxWaitMs` (see exchange).
+     */
+    async identify(host, options = {}) {
       return parsed(
         host,
         parseIAmAFire,
-        await exchange(host, COMMAND.SEARCH_FOR_FIRES, undefined, tries),
+        await exchange(host, COMMAND.SEARCH_FOR_FIRES, undefined, options),
       );
     },
 
     /** The current status. */
-    async status(host, { attempts: tries } = {}) {
+    async status(host, options = {}) {
       return parsed(
         host,
         parseStatus,
-        await exchange(host, COMMAND.STATUS_PLEASE, undefined, tries),
+        await exchange(host, COMMAND.STATUS_PLEASE, undefined, options),
       );
     },
 
     /** A command; resolves once the fireplace acknowledged it. */
-    async command(host, command, temperature) {
-      await exchange(host, command, temperature);
+    async command(host, command, temperature, options = {}) {
+      await exchange(host, command, temperature, { priority: true, ...options });
     },
 
     close() {

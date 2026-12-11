@@ -27,7 +27,6 @@ import { pollIntervalMs } from './config.js';
 import { EsceaError, createClient } from './escea/client.js';
 import {
   COMMAND,
-  FAN_MODE,
   PORT,
   TEMPERATURE_MAX,
   TEMPERATURE_MIN,
@@ -52,6 +51,9 @@ export const HEARTBEAT_MS = 6 * 60 * 60 * 1000;
 
 /** Time a fireplace needs after an on/off command (pescea ON_OFF_BUSY_WAIT_TIME). */
 export const BUSY_MS = 66000;
+
+/** A command not sent within this time is dropped (the core waits 5 s). */
+export const COMMAND_WAIT_MS = 3000;
 
 /** Scene trigger keys (manifest `scene_triggers`): forever once published. */
 export const SCENE_TRIGGER = { TARGET_REACHED: 'target_temperature_reached' };
@@ -90,6 +92,8 @@ export class EsceaHub {
     this.fireplaces = new Map();
     /** host → EsceaError, for the connection status. */
     this.failures = new Map();
+    /** serial → busyUntil, kept from one start to the next. */
+    this.busyCarry = new Map();
     this.inFlight = null;
     this.polledAt = null;
     this.issues = createIssueLog(logger);
@@ -108,6 +112,11 @@ export class EsceaHub {
   async start(config, onConfigured = () => {}) {
     this.config = config;
     this.stopped = false;
+    // A restart (config saved, Gladys reconnected) keeps the busy window of
+    // a fireplace just turned on or off.
+    for (const fireplace of this.fireplaces.values()) {
+      this.busyCarry.set(fireplace.serial, fireplace.busyUntil);
+    }
     this.fireplaces = new Map();
     this.failures = new Map();
     this.polledAt = null;
@@ -134,15 +143,25 @@ export class EsceaHub {
       if (!serial || device.external_id !== deviceIds(this.gladys, serial).device) {
         continue;
       }
-      this.fireplaces.set(serial, {
+      this.fireplaces.set(
         serial,
-        host: params.IP_ADDRESS ? String(params.IP_ADDRESS) : null,
-        reading: null,
-        online: false,
-        missed: 0,
-        busyUntil: 0,
-      });
+        this.newFireplace(serial, params.IP_ADDRESS ? String(params.IP_ADDRESS) : null),
+      );
     }
+  }
+
+  newFireplace(serial, host) {
+    return {
+      serial,
+      host,
+      reading: null,
+      online: false,
+      missed: 0,
+      reads: 0,
+      // Bumped by every command: a read started before it is stale.
+      commands: 0,
+      busyUntil: this.busyCarry.get(serial) ?? 0,
+    };
   }
 
   async publishDevices() {
@@ -257,16 +276,17 @@ export class EsceaHub {
   }
 
   /** A fireplace answered SEARCH_FOR_FIRES at this address. */
-  place(serial, host) {
+  async place(serial, host) {
     for (const other of this.fireplaces.values()) {
       if (other.serial !== serial && other.host === host) {
         // Another fireplace had this address (DHCP): it is somewhere else now.
         other.host = null;
+        await this.markOffline(other);
       }
     }
     let fireplace = this.fireplaces.get(serial);
     if (!fireplace) {
-      fireplace = { serial, host, reading: null, online: false, missed: 0, busyUntil: 0 };
+      fireplace = this.newFireplace(serial, host);
       this.fireplaces.set(serial, fireplace);
       logger.info(`Escea fireplace ${serial} found at ${host}`);
     } else if (fireplace.host !== host) {
@@ -276,21 +296,41 @@ export class EsceaHub {
     return fireplace;
   }
 
+  /** Every 10th read checks the serial number too: two fireplaces may swap addresses. */
+  static IDENTIFY_EVERY = 10;
+
   async readHost(host) {
     let fireplace = this.fireplaceAt(host);
-    const attempts = fireplace && !fireplace.online && fireplace.reading ? 1 : undefined;
+    // A background read tries twice only for a fireplace that answers: an
+    // unreachable address must not hold a user command for long.
+    const tries = fireplace?.online ? 2 : 1;
     try {
-      if (!fireplace?.online) {
-        // First contact, or back after a cut: who is at this address?
-        const { serial } = await this.client.identify(host, { attempts });
-        fireplace = this.place(serial, host);
+      if (!fireplace?.online || fireplace.reads % EsceaHub.IDENTIFY_EVERY === 0) {
+        // First contact, back after a cut, or the periodic check: who is here?
+        const { serial } = await this.client.identify(host, { tries });
+        const known = this.fireplaces.get(serial);
+        if (known?.online && known.host !== host && this.hosts().includes(known.host)) {
+          // The same fireplace under two addresses (a name and its IP...):
+          // keep the one it answers at, ignore this one.
+          logger.debug(`${host}: fireplace ${serial}, already read at ${known.host}`);
+          this.failures.delete(host);
+          return;
+        }
+        fireplace = await this.place(serial, host);
       }
       if (fireplace.busyUntil > this.now()) {
         logger.debug(`${host}: turning on or off, not read`);
         return;
       }
-      const reading = await this.client.status(host, { attempts });
+      const commands = fireplace.commands;
+      const reading = await this.client.status(host, { tries });
       this.failures.delete(host);
+      if (fireplace.commands !== commands || fireplace.busyUntil > this.now()) {
+        // A command went out while this read waited: it may predate it.
+        logger.debug(`${host}: read older than the last command, dropped`);
+        return;
+      }
+      fireplace.reads += 1;
       await this.received(fireplace, reading);
     } catch (err) {
       if (!(err instanceof EsceaError)) {
@@ -398,14 +438,16 @@ export class EsceaHub {
   async reportConnection() {
     let connected = true;
     let message;
-    const [failing] = this.failures.entries();
+    // Only the addresses still read: a fireplace that moved leaves its old one.
+    const hosts = this.hosts();
+    const [failing] = [...this.failures.entries()].filter(([host]) => hosts.includes(host));
     if (this.config.invalidAddresses.length > 0) {
       connected = false;
       message = MESSAGES.invalidAddresses(this.config.invalidAddresses.join(', '));
     } else if (failing) {
       connected = false;
       message = failureMessage(failing[1], failing[0]);
-    } else if (this.hosts().length === 0) {
+    } else if (hosts.length === 0) {
       connected = false;
       message = MESSAGES.noFireplace;
     }
@@ -439,7 +481,7 @@ export class EsceaHub {
       for (const reply of replies ?? []) {
         try {
           const { serial } = parseIAmAFire(Buffer.from(reply.payload_base64, 'base64'));
-          this.place(serial, reply.source_ip);
+          await this.place(serial, reply.source_ip);
           found += 1;
         } catch {
           logger.debug(`Search: ignored datagram from ${reply.source_ip}`);
@@ -491,8 +533,11 @@ export class EsceaHub {
     this.gladys.requestWidgetRefresh(WIDGET_KEY);
   }
 
-  /** The fireplace a command is for: control allowed, known, online. */
-  commandTarget(deviceExternalId) {
+  /**
+   * The fireplace a command is for: control allowed, known, online (or, for
+   * a turn-off, at least with an address: stopping a gas fire is always tried).
+   */
+  commandTarget(deviceExternalId, { evenOffline = false } = {}) {
     if (!this.config?.allow_control) {
       throw new ActionFailure(MESSAGES.controlDisabled);
     }
@@ -501,7 +546,7 @@ export class EsceaHub {
       throw new ActionFailure(MESSAGES.unknownFireplace);
     }
     const name = displayName(this.gladys, fireplace.serial);
-    if (!fireplace.online || !fireplace.reading || !fireplace.host) {
+    if (!fireplace.host || (!evenOffline && (!fireplace.online || !fireplace.reading))) {
       throw new ActionFailure(MESSAGES.failure.unreachable(name));
     }
     return { fireplace, name };
@@ -517,14 +562,21 @@ export class EsceaHub {
   /** Send the commands in order, each acknowledged before the next. */
   async send(fireplace, name, commands, what) {
     for (const [command, temperature] of commands) {
+      fireplace.commands += 1;
       try {
-        await this.client.command(fireplace.host, command, temperature);
+        // Not sent if the socket stays busy 3 s: the core waits 5 s for a command.
+        await this.client.command(fireplace.host, command, temperature, {
+          maxWaitMs: COMMAND_WAIT_MS,
+        });
       } catch (err) {
         if (err instanceof EsceaError) {
           logger.warn(`${name}: ${what} failed (${err.message})`);
           if (err.kind === 'unreachable') {
             // Sent, but not acknowledged: the fireplace may still obey.
             throw new ActionFailure(MESSAGES.commandUnconfirmed(name));
+          }
+          if (err.kind === 'busy') {
+            throw new ActionFailure(MESSAGES.notSent(name));
           }
           throw new ActionFailure(failureMessage(err, name));
         }
@@ -536,6 +588,9 @@ export class EsceaHub {
 
   /** What the fireplace now does, before the next read confirms it. */
   async applied(fireplace, change) {
+    if (!fireplace.reading) {
+      return;
+    }
     fireplace.reading = { ...fireplace.reading, ...change };
     await this.publishStates(fireplace);
     this.gladys.requestWidgetRefresh(WIDGET_KEY);
@@ -543,10 +598,12 @@ export class EsceaHub {
 
   /** Read one fireplace again, in the background. */
   readBack(fireplace) {
-    const host = fireplace.host;
+    const commands = fireplace.commands;
     this.client
-      .status(host)
-      .then((reading) => this.received(fireplace, reading))
+      .status(fireplace.host)
+      .then((reading) =>
+        fireplace.commands === commands ? this.received(fireplace, reading) : undefined,
+      )
       .catch((err) => logger.debug(`Read after the command failed (${err.message})`));
   }
 
@@ -555,11 +612,10 @@ export class EsceaHub {
    * @param {boolean} on
    */
   async turn(deviceExternalId, on) {
-    const { fireplace, name } = this.commandTarget(deviceExternalId);
-    if (fireplace.reading.on === on) {
-      return on ? MESSAGES.turnedOn : MESSAGES.turnedOff;
-    }
-    // Turning off is always sent, even while the fireplace is busy lighting.
+    // Always sent, whatever the last read said (the remote may have changed
+    // it since). Turning off is sent even while the fireplace is busy lighting
+    // or seems unreachable.
+    const { fireplace, name } = this.commandTarget(deviceExternalId, { evenOffline: !on });
     if (on) {
       this.busyCheck(fireplace, name);
     }
@@ -605,35 +661,52 @@ export class EsceaHub {
   }
 
   /**
-   * Fan mode. Fan boost and flame effect exclude each other: the other one
-   * is turned off first (as pescea does). Refused while the fire is off: the
-   * fireplace lights itself when its fan mode changes while off.
-   * @param {string} mode FAN_MODE
+   * Fan boost or flame effect on or off. They exclude each other: turning one
+   * on turns the other off first (as pescea does); turning one off leaves the
+   * other alone. Read again just before: the fireplace lights itself when its
+   * fan mode changes while off, so a fire turned off at the remote since the
+   * last read must be seen.
+   * @param {string} deviceExternalId
+   * @param {'fan_boost'|'flame_effect'} which
+   * @param {boolean} on
    */
-  async setFanMode(deviceExternalId, mode) {
+  async setFan(deviceExternalId, which, on) {
     const { fireplace, name } = this.commandTarget(deviceExternalId);
-    if (fanModeOf(fireplace.reading) === mode) {
-      return MESSAGES.fanModeSet(mode);
+    this.busyCheck(fireplace, name);
+    const flag = which === FEATURE.FAN_BOOST ? 'fanBoost' : 'flameEffect';
+    const other = flag === 'fanBoost' ? 'flameEffect' : 'fanBoost';
+    let fresh;
+    try {
+      fresh = await this.client.status(fireplace.host, {
+        priority: true,
+        maxWaitMs: COMMAND_WAIT_MS,
+      });
+    } catch (err) {
+      if (err instanceof EsceaError) {
+        throw new ActionFailure(
+          err.kind === 'busy' ? MESSAGES.notSent(name) : failureMessage(err, name),
+        );
+      }
+      throw err;
     }
-    if (!fireplace.reading.on) {
+    fireplace.reading = fresh;
+    if (fresh[flag] === on) {
+      await this.publishStates(fireplace);
+      return MESSAGES.fanModeSet(fanModeOf(fresh));
+    }
+    if (!fresh.on) {
+      await this.publishStates(fireplace);
       throw new ActionFailure(MESSAGES.fireOff(name));
     }
-    this.busyCheck(fireplace, name);
-    const commands = {
-      [FAN_MODE.AUTO]: [[COMMAND.FAN_BOOST_OFF], [COMMAND.FLAME_EFFECT_OFF]],
-      [FAN_MODE.FAN_BOOST]: [[COMMAND.FLAME_EFFECT_OFF], [COMMAND.FAN_BOOST_ON]],
-      [FAN_MODE.FLAME_EFFECT]: [[COMMAND.FAN_BOOST_OFF], [COMMAND.FLAME_EFFECT_ON]],
-    }[mode];
-    if (!commands) {
-      throw new ActionFailure(MESSAGES.unknownCommand);
-    }
-    await this.send(fireplace, name, commands, `fan mode ${mode}`);
-    await this.applied(fireplace, {
-      fanBoost: mode === FAN_MODE.FAN_BOOST,
-      flameEffect: mode === FAN_MODE.FLAME_EFFECT,
-    });
+    const ids = {
+      fanBoost: [COMMAND.FAN_BOOST_ON, COMMAND.FAN_BOOST_OFF],
+      flameEffect: [COMMAND.FLAME_EFFECT_ON, COMMAND.FLAME_EFFECT_OFF],
+    };
+    const commands = on ? [[ids[other][1]], [ids[flag][0]]] : [[ids[flag][1]]];
+    await this.send(fireplace, name, commands, `${which} ${on ? 'on' : 'off'}`);
+    await this.applied(fireplace, on ? { [flag]: true, [other]: false } : { [flag]: false });
     this.readBack(fireplace);
-    return MESSAGES.fanModeSet(mode);
+    return MESSAGES.fanModeSet(fanModeOf(fireplace.reading));
   }
 
   /** onSetValue: dispatch by feature. */
@@ -650,9 +723,9 @@ export class EsceaHub {
       case ids.feature(FEATURE.TARGET_TEMPERATURE):
         return this.setTemperature(device.external_id, value);
       case ids.feature(FEATURE.FAN_BOOST):
-        return this.setFanMode(device.external_id, on ? FAN_MODE.FAN_BOOST : FAN_MODE.AUTO);
+        return this.setFan(device.external_id, FEATURE.FAN_BOOST, on);
       case ids.feature(FEATURE.FLAME_EFFECT):
-        return this.setFanMode(device.external_id, on ? FAN_MODE.FLAME_EFFECT : FAN_MODE.AUTO);
+        return this.setFan(device.external_id, FEATURE.FLAME_EFFECT, on);
       default:
         throw new ActionFailure(MESSAGES.readOnly);
     }

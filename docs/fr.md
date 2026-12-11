@@ -63,9 +63,10 @@ Comment le foyer se comporte :
 
 - Après un allumage ou une extinction, il lui faut environ une minute avant la commande suivante :
   Gladys indique combien de secondes attendre. L'extinction est toujours envoyée, même pendant
-  cette minute.
-- La ventilation boost et l'effet flamme sont refusés tant que le feu est éteint : le foyer
-  s'allumerait tout seul.
+  cette minute ou quand le foyer semble injoignable.
+- La ventilation boost et l'effet flamme sont refusés tant que le feu est éteint (Gladys relit le
+  foyer juste avant) : le foyer s'allumerait tout seul. En activer un coupe l'autre ; en couper un
+  laisse l'autre tel quel.
 - Une commande que le foyer n'accuse pas peut tout de même s'appliquer : vérifiez son état avant
   de réessayer.
 
